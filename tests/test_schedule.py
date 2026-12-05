@@ -40,6 +40,43 @@ class ScheduleTests(unittest.TestCase):
         self.state.finish_day(day)
         self.assertFalse(self.state.days)
 
+    def test_repeat_cooldown_per_signature_and_restart(self):
+        for _ in range(11):
+            self.state.observe(event("A"), ts(10, 15))
+        key, bucket = self.state.due("hourly", ts(11, 1))[0]
+        eligible = self.state.hourly_eligible(bucket, 10, ts(11, 1), 6)
+        self.assertEqual(len(eligible), 1)
+        self.state.mark_hourly_sent(eligible, ts(11, 1))
+        self.state.finish_hour(key, "accepted")
+        restored = ScheduledState(self.state.snapshot(), "Europe/Brussels")
+        for _ in range(11):
+            restored.observe(event("A"), ts(11, 15))
+            restored.observe(event("B"), ts(11, 15))
+        key, bucket = restored.due("hourly", ts(12, 1))[0]
+        eligible = restored.hourly_eligible(bucket, 10, ts(12, 1), 6)
+        self.assertEqual([g["message"] for g in eligible.values()], ["B"])
+        self.assertEqual(len(restored.hourly_eligible(bucket, 10, ts(12, 1), 0)), 2)
+        self.assertEqual(len(restored.hourly_eligible(bucket, 10, ts(17, 0), 6)), 1)
+        self.assertEqual(len(restored.hourly_eligible(bucket, 10, ts(17, 1), 6)), 2)
+        self.assertEqual(sum(g["count"] for b in restored.days.values() for g in b["groups"].values()), 33)
+
+    def test_threshold_10_and_failed_delivery_does_not_start_cooldown(self):
+        for _ in range(10):
+            self.state.observe(event(), ts(10, 15))
+        _, bucket = self.state.due("hourly", ts(11, 1))[0]
+        self.assertFalse(self.state.hourly_eligible(bucket, 10, ts(11, 1), 6))
+        self.state.observe(event(), ts(10, 30))
+        self.state.failed("hourly", ts(11, 1))
+        self.assertEqual(len(self.state.hourly_eligible(bucket, 10, ts(11, 6), 6)), 1)
+        self.assertFalse(self.state.last_hourly_email)
+
+    def test_config_migration(self):
+        from _digest_schedule_tests.notification_settings import migrate_settings
+        self.assertEqual(migrate_settings({"hourly_threshold": 5}, {})[0]["hourly_threshold"], 10)
+        self.assertEqual(migrate_settings({"hourly_threshold": 5}, {"hourly_threshold": 5})[1]["hourly_threshold"], 10)
+        self.assertEqual(migrate_settings({}, {})[0]["hourly_threshold"], 10)
+        self.assertEqual(migrate_settings({"hourly_threshold": 20}, {"hourly_threshold": 15})[1]["hourly_threshold"], 15)
+
     def test_filtered_and_restart(self):
         warning = {"level": "WARNING", "name": "homeassistant.loader", "source": "loader.py",
                    "message": "We found a custom integration test which has not been tested by Home Assistant. This component might cause stability problems, be sure to disable it if you experience issues with Home Assistant"}

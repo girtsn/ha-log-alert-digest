@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Log Alert Digest",
-        "description": "Daily Home Assistant notification and hourly email for recurring actionable messages. An email notify.* target is suggested.",
+        "description": "Daily Home Assistant notification and hourly email for recurring actionable messages. An email notify.* target is suggested. Repeat emails are limited independently per error.",
         "data": {
           "notify_entity": "Hourly email notification entity",
           "email_subject_prefix": "Notification title prefix (e.g. [HASS])",
@@ -12,8 +12,9 @@
           "daily_time": "Daily local time (HH:MM)",
           "include_filtered": "Include filtered counts in daily digest",
           "hourly_enabled": "Enable hourly email digest",
-          "hourly_threshold": "Hourly threshold (send if exceeded)",
-          "include_warnings": "Include WARNING messages"
+          "hourly_threshold": "Hourly occurrences per error (email if exceeded)",
+          "include_warnings": "Include WARNING messages",
+          "hourly_repeat_hours": "Repeat email cooldown per error (hours; 0 disables)"
         }
       }
     },
@@ -30,7 +31,7 @@
     "step": {
       "init": {
         "title": "Log Alert Digest settings",
-        "description": "Set the daily local time, filtered summary, and hourly email threshold. Changes reload monitoring.",
+        "description": "Set the daily local time, filtered summary, and hourly email threshold. Changes reload monitoring. Repeat emails are limited independently per error.",
         "data": {
           "notify_entity": "Hourly email notification entity",
           "email_subject_prefix": "Notification title prefix (e.g. [HASS])",
@@ -38,8 +39,9 @@
           "daily_time": "Daily local time (HH:MM)",
           "include_filtered": "Include filtered counts in daily digest",
           "hourly_enabled": "Enable hourly email digest",
-          "hourly_threshold": "Hourly threshold (send if exceeded)",
-          "include_warnings": "Include WARNING messages"
+          "hourly_threshold": "Hourly occurrences per error (email if exceeded)",
+          "include_warnings": "Include WARNING messages",
+          "hourly_repeat_hours": "Repeat email cooldown per error (hours; 0 disables)"
         }
       }
     },

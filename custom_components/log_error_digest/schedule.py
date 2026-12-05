@@ -33,6 +33,7 @@ class ScheduledState(ErrorDigestState):
         self.days = dict((schedule or {}).get("days", {}))
         self.hours = dict((schedule or {}).get("hours", {}))
         self.retries = dict((schedule or {}).get("retries", {}))
+        self.last_hourly_email = dict((schedule or {}).get("last_hourly_email", {}))
         self.completed_days = dict((schedule or {}).get("completed_days", {}))
         self.completed_hours = dict((schedule or {}).get("completed_hours", {}))
         self.archive_started_at = (schedule or {}).get("archive_started_at")
@@ -61,6 +62,7 @@ class ScheduledState(ErrorDigestState):
     def snapshot(self):
         return {**super().snapshot(), "schedule": {
             "days": self.days, "hours": self.hours, "retries": self.retries,
+            "last_hourly_email": self.last_hourly_email,
             "completed_days": self.completed_days, "completed_hours": self.completed_hours,
             "archive_started_at": self.archive_started_at,
         }}
@@ -121,6 +123,19 @@ class ScheduledState(ErrorDigestState):
         return {key: group for key, group in bucket["groups"].items()
                 if not key.startswith("other_") and group["count"] > threshold}
 
+    def hourly_eligible(self, bucket, threshold, now, repeat_hours):
+        """Suppress only signatures successfully emailed within their own cooldown."""
+        cutoff = now - timedelta(hours=repeat_hours)
+        return {
+            key: group for key, group in self.escalated(bucket, threshold).items()
+            if key not in self.last_hourly_email or parse(self.last_hourly_email[key]) <= cutoff
+        }
+
+    def mark_hourly_sent(self, groups, now):
+        for key in groups:
+            self.last_hourly_email[key] = now.isoformat()
+        self.changed()
+
     def failed(self, channel, now):
         self.retries[channel] = (now + timedelta(minutes=5)).isoformat()
         self.changed()
@@ -160,6 +175,10 @@ class ScheduledState(ErrorDigestState):
         for key in list(self.hours):
             if parse(key) < now - RETENTION:
                 self.hours.pop(key)
+                self.changed()
+        for key, last in list(self.last_hourly_email.items()):
+            if parse(last) < now - RETENTION:
+                del self.last_hourly_email[key]
                 self.changed()
         if trim_archive(self.completed_days, self.completed_hours, now):
             self.changed()

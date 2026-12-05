@@ -22,6 +22,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 
 from .event_source import enable_system_log_events, restore_system_log_events
 from .model import utcnow
+from .notification_settings import migrate_settings, DEFAULT_HOURLY_THRESHOLD, DEFAULT_HOURLY_REPEAT_HOURS
 from .schedule import ScheduledState, daily_message, hourly_message
 from .export_api import async_setup_export, async_register_export_panel, async_remove_export_panel
 
@@ -49,6 +50,16 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         await hass.config_entries.flow.async_init(
             DOMAIN, context={"source": "import"}, data=legacy
         )
+    return True
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Upgrade the previous default once, preserving other chosen settings."""
+    if entry.version > 2:
+        return False
+    if entry.version == 1:
+        data, options = migrate_settings(entry.data, entry.options)
+        hass.config_entries.async_update_entry(entry, data=data, options=options, version=2)
     return True
 
 
@@ -123,7 +134,8 @@ class LogErrorDigest:
         self.daily_time = options.get("daily_time", "04:00")
         self.include_filtered = options.get("include_filtered", True)
         self.hourly_enabled = options.get("hourly_enabled", True)
-        self.hourly_threshold = options.get("hourly_threshold", 5)
+        self.hourly_threshold = options.get("hourly_threshold", DEFAULT_HOURLY_THRESHOLD)
+        self.hourly_repeat_hours = options.get("hourly_repeat_hours", DEFAULT_HOURLY_REPEAT_HOURS)
         self.include_warnings = options.get("include_warnings", True)
         self.store = Store(hass, 1, DOMAIN, private=True, atomic_writes=True)
         self.state = ScheduledState(None, hass.config.time_zone, self.daily_time)
@@ -180,9 +192,14 @@ class LogErrorDigest:
 
             # A failed daily delivery must not block email, and vice versa.
             for key, bucket in self.state.due("hourly", now):
-                groups = self.state.escalated(bucket, self.hourly_threshold)
+                qualifying = self.state.escalated(bucket, self.hourly_threshold)
+                groups = self.state.hourly_eligible(
+                    bucket, self.hourly_threshold, utcnow(), self.hourly_repeat_hours
+                )
                 if not self.hourly_enabled or not groups:
-                    self.state.finish_hour(key, "disabled" if not self.hourly_enabled else "below_threshold")
+                    delivery = ("disabled" if not self.hourly_enabled
+                                else "cooldown_suppressed" if qualifying else "below_threshold")
+                    self.state.finish_hour(key, delivery)
                     continue
                 try:
                     await self.hass.services.async_call(
@@ -196,6 +213,7 @@ class LogErrorDigest:
                     LOGGER.warning("Hourly log digest delivery failed; retrying in 5 minutes", exc_info=True)
                     self.state.failed("hourly", now)
                 else:
+                    self.state.mark_hourly_sent(groups, utcnow())
                     self.state.finish_hour(key, "accepted")
                 # One email per tick even after downtime; older windows drain first.
                 break

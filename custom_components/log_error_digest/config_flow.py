@@ -14,6 +14,8 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant, callback
 
+from .notification_settings import DEFAULT_HOURLY_THRESHOLD, DEFAULT_HOURLY_REPEAT_HOURS
+
 DOMAIN = "log_error_digest"
 DEFAULTS = {
     "notify_entity": "",
@@ -22,7 +24,8 @@ DEFAULTS = {
     "daily_time": "04:00",
     "include_filtered": True,
     "hourly_enabled": True,
-    "hourly_threshold": 5,
+    "hourly_threshold": DEFAULT_HOURLY_THRESHOLD,
+    "hourly_repeat_hours": DEFAULT_HOURLY_REPEAT_HOURS,
     "include_warnings": True,
 }
 
@@ -48,8 +51,11 @@ def _schema(values: dict[str, Any]) -> vol.Schema:
         vol.Required("daily_time", default=values.get("daily_time", "04:00")): str,
         vol.Required("include_filtered", default=values.get("include_filtered", True)): bool,
         vol.Required("hourly_enabled", default=values.get("hourly_enabled", True)): bool,
-        vol.Required("hourly_threshold", default=values.get("hourly_threshold", 5)): vol.All(
+        vol.Required("hourly_threshold", default=values.get("hourly_threshold", DEFAULT_HOURLY_THRESHOLD)): vol.All(
             vol.Coerce(int), vol.Range(min=1, max=10000)
+        ),
+        vol.Required("hourly_repeat_hours", default=values.get("hourly_repeat_hours", DEFAULT_HOURLY_REPEAT_HOURS)): vol.All(
+            vol.Coerce(int), vol.Range(min=0, max=168)
         ),
         vol.Required("include_warnings", default=values.get("include_warnings", True)): bool,
     })
@@ -66,7 +72,7 @@ def _validate(values: dict[str, Any]) -> dict[str, str]:
 class LogErrorDigestConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Allow a single instance, with detected email notification defaults."""
 
-    VERSION = 1
+    VERSION = 2
 
     async def async_step_user(self, user_input: dict | None = None):
         if self._async_current_entries():
