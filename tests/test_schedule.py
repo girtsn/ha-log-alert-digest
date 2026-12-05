@@ -1,6 +1,14 @@
 import unittest
 from datetime import datetime, timedelta, timezone
-from custom_components.log_error_digest.schedule import ScheduledState, daily_message, hourly_message
+from pathlib import Path
+import sys
+import types
+
+# Load the pure-Python modules without importing Home Assistant's integration entry point.
+package = types.ModuleType("_digest_schedule_tests")
+package.__path__ = [str(Path(__file__).resolve().parents[1] / "custom_components" / "log_error_digest")]
+sys.modules[package.__name__] = package
+from _digest_schedule_tests.schedule import ScheduledState, daily_message, hourly_message, ErrorDigestState
 
 
 def ts(hour, minute=0, day=5):
@@ -64,7 +72,6 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(end-start, timedelta(hours=25))
 
     def test_legacy_not_hourly(self):
-        from custom_components.log_error_digest.model import ErrorDigestState
         old = ErrorDigestState()
         for _ in range(12):
             old.observe(event(), ts(10, 15))
