@@ -355,6 +355,7 @@ class ErrorDigestState:
             delta = now - parse(group["last"])
             if not timedelta(0) <= delta <= _FUJITSU_CLOUD_CAUSE_WINDOW:
                 continue
+            self._remove_actionable(key, parse(group["last"]))
             group["unreported"] -= 1
             if not group["unreported"]:
                 group["pending_since"] = None
@@ -438,6 +439,7 @@ class ErrorDigestState:
         group["last"] = ts
         group["total"] += 1
         group["unreported"] += 1
+        self._record_actionable(key, group, now)
         if not group.get("pending_since"):
             group["pending_since"] = ts
         self.dirty = True
@@ -460,9 +462,20 @@ class ErrorDigestState:
             record["pending_since"] = ts
         record["pending"] += count
         record["total"] += count
+        self._record_ignored(category, now, count)
         record["last"] = ts
         self.dirty = True
         self.revision += 1
+
+    # Scheduling hooks keep the exact existing filtering and correlation logic.
+    def _record_actionable(self, key: str, group: dict, now: datetime) -> None:
+        pass
+
+    def _remove_actionable(self, key: str, now: datetime) -> None:
+        pass
+
+    def _record_ignored(self, category: str, now: datetime, count: int) -> None:
+        pass
 
     def pending_ignored(self, *, include_count_only: bool = True) -> dict[str, dict]:
         """Return unreported known-noise categories for a single digest."""

@@ -21,7 +21,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.exceptions import ConfigEntryNotReady
 
 from .event_source import enable_system_log_events, restore_system_log_events
-from .model import ErrorDigestState, summarize, utcnow
+from .model import utcnow
+from .schedule import ScheduledState, daily_message, hourly_message
 
 DOMAIN = "log_error_digest"
 LOGGER = logging.getLogger(__name__)
@@ -114,17 +115,18 @@ class LogErrorDigest:
         self.hass = hass
         self.notify_entity = options["notify_entity"]
         self.prefix = options["email_subject_prefix"].strip()
-        self.initial = timedelta(minutes=options["initial_minutes"])
-        self.cooldown = timedelta(minutes=options["cooldown_minutes"])
-        self.repeat = timedelta(hours=options["repeat_hours"])
-        self.include_warnings = options["include_warnings"]
-        self.warning_delay = timedelta(hours=options["warning_digest_hours"])
+        self.daily_enabled = options.get("daily_enabled", True)
+        self.daily_time = options.get("daily_time", "04:00")
+        self.include_filtered = options.get("include_filtered", True)
+        self.hourly_enabled = options.get("hourly_enabled", True)
+        self.hourly_threshold = options.get("hourly_threshold", 5)
+        self.include_warnings = options.get("include_warnings", True)
         self.store = Store(hass, 1, DOMAIN, private=True, atomic_writes=True)
-        self.state = ErrorDigestState()
+        self.state = ScheduledState(None, hass.config.time_zone, self.daily_time)
         self.lock = asyncio.Lock()
 
     async def load(self) -> None:
-        self.state = ErrorDigestState(await self.store.async_load())
+        self.state = ScheduledState(await self.store.async_load(), self.hass.config.time_zone, self.daily_time)
 
     def observe(self, event: Event) -> None:
         # Synchronous in-memory counting is deliberate: 9,000 identical log
@@ -145,47 +147,55 @@ class LogErrorDigest:
         async with self.lock:
             now = utcnow()
             self.state.prune(now)
-            ready = self.state.ready(now, self.initial, self.cooldown, self.repeat, self.warning_delay)
-            if ready or self.state.ignored_due(now, self.cooldown):
-                # Capture both actionable and filtered counts; events arriving
-                # during the await are kept for the following digest.
-                batch = deepcopy(ready)
-                ignored_batch = deepcopy(self.state.pending_ignored(include_count_only=bool(batch)))
-                title, message = summarize(batch, ignored_batch)
-                title = f"{self.prefix} {title}".strip()
-                # Keep actionable warnings visible when an ignored-only summary
-                # arrives later. Two stable IDs prevent notification floods.
-                notification_id = (
-                    "log_error_digest_summary" if batch
-                    else "log_error_digest_ignored_summary"
-                )
+            # Save before delivery so a restart preserves even a failed attempt.
+            if self.state.dirty:
+                revision = self.state.revision
+                await self.store.async_save(deepcopy(self.state.snapshot()))
+                if self.state.revision == revision:
+                    self.state.dirty = False
+
+            daily = self.state.due("daily", now)
+            if daily:
+                batch = deepcopy(daily)
+                message = daily_message([bucket for _, bucket in batch], self.state.zone, self.include_filtered)
                 try:
-                    await self.hass.services.async_call(
-                        "persistent_notification", "create",
-                        {"title": title, "message": message,
-                         "notification_id": notification_id},
-                        blocking=True,
-                    )
+                    if self.daily_enabled and message:
+                        await self.hass.services.async_call(
+                            "persistent_notification", "create",
+                            {"title": f"{self.prefix} Daily Log Digest".strip(),
+                             "message": message,
+                             "notification_id": "log_error_digest_summary"},
+                            blocking=True,
+                        )
                 except Exception:
-                    LOGGER.warning("Could not update persistent error digest notice", exc_info=True)
+                    LOGGER.warning("Daily log digest delivery failed; retrying in 5 minutes", exc_info=True)
+                    self.state.failed("daily", now)
+                else:
+                    for key, _ in batch:
+                        self.state.finish_day(key)
+
+            # A failed daily delivery must not block email, and vice versa.
+            for key, bucket in self.state.due("hourly", now):
+                groups = self.state.escalated(bucket, self.hourly_threshold)
+                if not self.hourly_enabled or not groups:
+                    self.state.finish_hour(key)
+                    continue
                 try:
                     await self.hass.services.async_call(
                         "notify", "send_message",
-                        {"title": title, "message": message},
+                        {"title": f"{self.prefix} Hourly Log Digest".strip(),
+                         "message": hourly_message(bucket, groups, self.state.zone)},
                         target={"entity_id": self.notify_entity},
                         blocking=True,
                     )
                 except Exception:
-                    # Our own logger is excluded to avoid recursive notifications.
-                    LOGGER.warning("Error digest delivery failed; retrying in 5 minutes", exc_info=True)
-                    self.state.mark_failed(now)
+                    LOGGER.warning("Hourly log digest delivery failed; retrying in 5 minutes", exc_info=True)
+                    self.state.failed("hourly", now)
                 else:
-                    if batch:
-                        self.state.acknowledge(batch, now)
-                    if ignored_batch:
-                        # Suppressed-only daily emails do not reset the regular
-                        # ERROR cooldown, so fresh real errors are not delayed.
-                        self.state.acknowledge_ignored(ignored_batch, now)
+                    self.state.finish_hour(key)
+                # One email per tick even after downtime; older windows drain first.
+                break
+
             if self.state.dirty:
                 revision = self.state.revision
                 await self.store.async_save(deepcopy(self.state.snapshot()))

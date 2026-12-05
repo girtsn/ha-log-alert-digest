@@ -7,6 +7,7 @@ ConfigEntry, not in YAML or the public repository.
 from __future__ import annotations
 
 from typing import Any
+import re
 
 import voluptuous as vol
 
@@ -17,11 +18,12 @@ DOMAIN = "log_error_digest"
 DEFAULTS = {
     "notify_entity": "",
     "email_subject_prefix": "[HASS]",
-    "initial_minutes": 2,
-    "cooldown_minutes": 60,
-    "repeat_hours": 24,
+    "daily_enabled": True,
+    "daily_time": "04:00",
+    "include_filtered": True,
+    "hourly_enabled": True,
+    "hourly_threshold": 5,
     "include_warnings": True,
-    "warning_digest_hours": 24,
 }
 
 
@@ -42,26 +44,21 @@ def _schema(values: dict[str, Any]) -> vol.Schema:
             "email_subject_prefix",
             default=values.get("email_subject_prefix", "[HASS]"),
         ): vol.All(str, vol.Length(max=80)),
-        vol.Required(
-            "initial_minutes", default=values.get("initial_minutes", 2)
-        ): vol.All(vol.Coerce(int), vol.Range(min=1, max=60)),
-        vol.Required(
-            "cooldown_minutes", default=values.get("cooldown_minutes", 60)
-        ): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
-        vol.Required(
-            "repeat_hours", default=values.get("repeat_hours", 24)
-        ): vol.All(vol.Coerce(int), vol.Range(min=1, max=720)),
-        vol.Required(
-            "include_warnings", default=values.get("include_warnings", True)
-        ): bool,
-        vol.Required(
-            "warning_digest_hours", default=values.get("warning_digest_hours", 24)
-        ): vol.All(vol.Coerce(int), vol.Range(min=1, max=168)),
+        vol.Required("daily_enabled", default=values.get("daily_enabled", True)): bool,
+        vol.Required("daily_time", default=values.get("daily_time", "04:00")): str,
+        vol.Required("include_filtered", default=values.get("include_filtered", True)): bool,
+        vol.Required("hourly_enabled", default=values.get("hourly_enabled", True)): bool,
+        vol.Required("hourly_threshold", default=values.get("hourly_threshold", 5)): vol.All(
+            vol.Coerce(int), vol.Range(min=1, max=10000)
+        ),
+        vol.Required("include_warnings", default=values.get("include_warnings", True)): bool,
     })
 
 
 def _validate(values: dict[str, Any]) -> dict[str, str]:
-    if not str(values.get("notify_entity", "")).startswith("notify."):
+    if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", str(values.get("daily_time", "04:00"))):
+        return {"daily_time": "invalid_time"}
+    if values.get("hourly_enabled", True) and not str(values.get("notify_entity", "")).startswith("notify."):
         return {"notify_entity": "invalid_notify"}
     return {}
 
@@ -111,5 +108,5 @@ class LogErrorDigestOptionsFlow(config_entries.OptionsFlow):
                     step_id="init", data_schema=_schema({**values, **user_input}),
                     errors=errors,
                 )
-            return self.async_create_entry(data={**values, **user_input})
+            return self.async_create_entry(data={key: user_input[key] for key in DEFAULTS if key in user_input})
         return self.async_show_form(step_id="init", data_schema=_schema(values))
