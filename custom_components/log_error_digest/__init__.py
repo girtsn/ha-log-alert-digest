@@ -23,6 +23,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from .event_source import enable_system_log_events, restore_system_log_events
 from .model import utcnow
 from .schedule import ScheduledState, daily_message, hourly_message
+from .export_api import async_setup_export, async_register_export_panel, async_remove_export_panel
 
 DOMAIN = "log_error_digest"
 LOGGER = logging.getLogger(__name__)
@@ -43,6 +44,7 @@ CONFIG_SCHEMA = vol.Schema({vol.Optional(DOMAIN): _LEGACY_SCHEMA}, extra=vol.ALL
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Set up the domain and migrate legacy YAML options when present."""
+    await async_setup_export(hass)
     if legacy := config.get(DOMAIN):
         await hass.config_entries.flow.async_init(
             DOMAIN, context={"source": "import"}, data=legacy
@@ -86,6 +88,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, on_stop))
     entry.async_on_unload(entry.add_update_listener(async_update_options))
+    await async_register_export_panel(hass)
     return True
 
 
@@ -97,6 +100,7 @@ async def async_update_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Detach listeners and restore the initial System Log event setting."""
     monitor = hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
+    async_remove_export_panel(hass)
     if monitor:
         monitor.started = False
     entry.async_unload_callbacks()
@@ -172,13 +176,13 @@ class LogErrorDigest:
                     self.state.failed("daily", now)
                 else:
                     for key, _ in batch:
-                        self.state.finish_day(key)
+                        self.state.finish_day(key, "disabled" if not self.daily_enabled else "accepted" if message else "empty")
 
             # A failed daily delivery must not block email, and vice versa.
             for key, bucket in self.state.due("hourly", now):
                 groups = self.state.escalated(bucket, self.hourly_threshold)
                 if not self.hourly_enabled or not groups:
-                    self.state.finish_hour(key)
+                    self.state.finish_hour(key, "disabled" if not self.hourly_enabled else "below_threshold")
                     continue
                 try:
                     await self.hass.services.async_call(
@@ -192,7 +196,7 @@ class LogErrorDigest:
                     LOGGER.warning("Hourly log digest delivery failed; retrying in 5 minutes", exc_info=True)
                     self.state.failed("hourly", now)
                 else:
-                    self.state.finish_hour(key)
+                    self.state.finish_hour(key, "accepted")
                 # One email per tick even after downtime; older windows drain first.
                 break
 

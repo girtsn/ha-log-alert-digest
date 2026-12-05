@@ -7,7 +7,10 @@
   "config_flow": true,
   "dependencies": [
     "system_log",
-    "persistent_notification"
+    "persistent_notification",
+    "frontend",
+    "http",
+    "panel_custom"
   ],
   "documentation": "https://github.com/girtsn/ha-log-alert-digest",
   "integration_type": "service",
@@ -15,5 +18,5 @@
   "issue_tracker": "https://github.com/girtsn/ha-log-alert-digest/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.3.0"
+  "version": "0.3.1"
 }

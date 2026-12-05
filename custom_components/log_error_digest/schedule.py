@@ -3,6 +3,7 @@ from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from .model import ErrorDigestState, IGNORED_CATEGORIES, parse
+from .export_history import safe_bucket, trim_archive
 
 GRACE = timedelta(seconds=30)  # allow the existing Fujitsu correlation window
 RETENTION = timedelta(days=30)
@@ -32,6 +33,12 @@ class ScheduledState(ErrorDigestState):
         self.days = dict((schedule or {}).get("days", {}))
         self.hours = dict((schedule or {}).get("hours", {}))
         self.retries = dict((schedule or {}).get("retries", {}))
+        self.completed_days = dict((schedule or {}).get("completed_days", {}))
+        self.completed_hours = dict((schedule or {}).get("completed_hours", {}))
+        self.archive_started_at = (schedule or {}).get("archive_started_at")
+        if not self.archive_started_at:
+            self.archive_started_at = (now or datetime.now(timezone.utc)).isoformat()
+            self.changed()
         self.collect = True
         if schedule is None:
             # Old versions only have aggregate pending totals, not occurrence times.
@@ -54,6 +61,8 @@ class ScheduledState(ErrorDigestState):
     def snapshot(self):
         return {**super().snapshot(), "schedule": {
             "days": self.days, "hours": self.hours, "retries": self.retries,
+            "completed_days": self.completed_days, "completed_hours": self.completed_hours,
+            "archive_started_at": self.archive_started_at,
         }}
 
     def daily_bounds(self, now):
@@ -116,13 +125,17 @@ class ScheduledState(ErrorDigestState):
         self.retries[channel] = (now + timedelta(minutes=5)).isoformat()
         self.changed()
 
-    def finish_hour(self, key):
-        self.hours.pop(key, None)
+    def finish_hour(self, key, delivery="unknown"):
+        bucket = self.hours.pop(key, None)
+        if bucket is not None and delivery != "expired":
+            self.completed_hours[key] = safe_bucket(bucket, delivery)
         self.retries.pop("hourly", None)
         self.changed()
 
-    def finish_day(self, key):
+    def finish_day(self, key, delivery="unknown"):
         bucket = self.days.pop(key)
+        if delivery != "expired":
+            self.completed_days[key] = safe_bucket(bucket, delivery)
         for part in (bucket, bucket["legacy"]):
             for signature, record in part.get("groups", {}).items():
                 group = self.groups.get(signature)
@@ -143,11 +156,13 @@ class ScheduledState(ErrorDigestState):
         # Expire old unsent windows rather than retaining unbounded outage history.
         for key in list(self.days):
             if parse(key) < now - RETENTION:
-                self.finish_day(key)
+                self.finish_day(key, "expired")
         for key in list(self.hours):
             if parse(key) < now - RETENTION:
                 self.hours.pop(key)
                 self.changed()
+        if trim_archive(self.completed_days, self.completed_hours, now):
+            self.changed()
         super().prune(now)
 
 
