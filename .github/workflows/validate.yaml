@@ -9,6 +9,46 @@ permissions:
   contents: read
 
 jobs:
+  lifecycle:
+    name: Core lifecycle (${{ matrix.core-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - core-version: '2025.11.3'
+            python-version: '3.13.5'
+            fixture: 'pytest-homeassistant-custom-component==0.13.297'
+          - core-version: '2026.11.0'
+            python-version: '3.14.2'
+            fixture: 'pytest-homeassistant==2026.11.0'
+          - core-version: '2026.12.1'
+            python-version: '3.14.2'
+            fixture: 'pytest-homeassistant==2026.12.1'
+    env:
+      TEST_HA_VERSION: ${{ matrix.core-version }}
+      TEST_HA_FIXTURE: ${{ matrix.fixture }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Install exactly matched Core and test dependencies
+        run: |
+          uv venv --managed-python --python '${{ matrix.python-version }}' .venv
+          if [ "$TEST_HA_VERSION" = '2025.11.3' ]; then
+            uv pip install --python .venv/bin/python --constraint tests/ha/minimum-constraints.txt "$TEST_HA_FIXTURE"
+          else
+            uv pip install --python .venv/bin/python "$TEST_HA_FIXTURE"
+          fi
+          .venv/bin/python tests/ha/install_dependencies.py
+      - name: Exercise actual entry lifecycle, Store, timer and websocket APIs
+        run: .venv/bin/python -m pytest --junitxml=lifecycle-results.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lifecycle-results-${{ matrix.core-version }}
+          path: lifecycle-results.xml
+
   python:
     runs-on: ubuntu-latest
     steps:
