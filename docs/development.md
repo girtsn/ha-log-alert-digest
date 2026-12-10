@@ -43,10 +43,13 @@ replace real entry/event/Store/timer/permission APIs with source stubs. The
 environment assertions reject a wrong Core/fixture pair and qualification rejects
 empty, skipped or xfail results. Core/dependency warnings remain visible.
 
+CI installs the exact managed Python interpreter with uv, including build
+headers, without depending on an OS-specific GitHub runner Python cache.
+
 For recent Core locally:
 
 ```sh
-uv venv --python 3.14.2 .venv
+uv venv --managed-python --python 3.14.2 .venv
 uv pip install --python .venv/bin/python pytest-homeassistant==2026.11.0
 TEST_HA_VERSION=2026.11.0 .venv/bin/python tests/ha/install_dependencies.py
 TEST_HA_VERSION=2026.11.0 .venv/bin/python -m pytest

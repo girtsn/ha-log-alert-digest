@@ -31,13 +31,10 @@ jobs:
       TEST_HA_FIXTURE: ${{ matrix.fixture }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
       - uses: astral-sh/setup-uv@v7
       - name: Install exactly matched Core and test dependencies
         run: |
-          uv venv --python python .venv
+          uv venv --managed-python --python '${{ matrix.python-version }}' .venv
           if [ "$TEST_HA_VERSION" = '2025.11.3' ]; then
             uv pip install --python .venv/bin/python --constraint tests/ha/minimum-constraints.txt "$TEST_HA_FIXTURE"
           else
