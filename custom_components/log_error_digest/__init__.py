@@ -114,7 +114,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async_remove_export_panel(hass)
     if monitor:
         monitor.started = False
-    entry.async_unload_callbacks()
+    # Core runs the registered async_on_unload callbacks after we return.
     if monitor:
         await monitor.persist()
         restore_system_log_events(

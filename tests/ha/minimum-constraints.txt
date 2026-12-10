@@ -1,0 +1,4 @@
+# Core 2025.11.3 pins aiodns 3.5.0, whose APIs require pycares 4.x.
+# Stay within that package's declared dependency range without changing Core.
+# Upstream: https://github.com/aio-libs/aiodns/issues/214
+pycares==4.11.0

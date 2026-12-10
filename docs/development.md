@@ -22,4 +22,55 @@ Documentation/tests/workflow-only improvements with identical installable conten
 
 ## Audit follow-up
 
+### Actual Core lifecycle qualification
+
+Keep the existing offline unittest suite separate from `tests/ha` (which is
+deliberately not a Python package). The existing `Validate` workflow requires
+the actual-Core lifecycle matrix as well as Python/HACS/hassfest checks before
+the publisher can qualify a successful default-branch run:
+
+| Core | Python | Fixture distribution |
+|---|---|---|
+| 2025.11.3 (declared HACS minimum) | 3.13.5 | pytest-homeassistant-custom-component 0.13.297 |
+| 2026.11.0 | 3.14.2 | pytest-homeassistant 2026.11.0 |
+| 2026.12.1 | 3.14.2 | pytest-homeassistant 2026.12.1 |
+
+The [official fixture package](https://contributors.home-assistant.io/marketplace/guides/testing/)
+matches its Core release exactly. The older minimum predates that package; its
+legacy fixture is also exactly matched. Never install both fixture packages in
+one environment, override the Core pin, suppress lifecycle cleanup failures or
+replace real entry/event/Store/timer/permission APIs with source stubs. The
+environment assertions reject a wrong Core/fixture pair and qualification rejects
+empty, skipped or xfail results. Core/dependency warnings remain visible.
+
+For recent Core locally:
+
+```sh
+uv venv --python 3.14.2 .venv
+uv pip install --python .venv/bin/python pytest-homeassistant==2026.11.0
+TEST_HA_VERSION=2026.11.0 .venv/bin/python tests/ha/install_dependencies.py
+TEST_HA_VERSION=2026.11.0 .venv/bin/python -m pytest
+```
+
+Use a separate environment for each baseline. For the minimum, install its exact
+fixture with `--constraint tests/ha/minimum-constraints.txt`; the constraint keeps
+the old aiodns within its compatible pycares range and changes no runtime
+requirements. Install the UI requirements from the pinned Core manifests with
+`install_dependencies.py`; do not install an arbitrary latest frontend.
+
+The older fixture is directed to a temporary config directory and staged actual
+integration before construction. Its production HTTP listener is not bound to
+the host's default port; websocket tests use their own loopback test server.
+These are test bootstrap boundaries. Entry setup/unload, event delivery,
+timer handling, integration Store IO and permission checks execute actual Core
+and production integration code. The tests assert private files, save/unload/load
+roundtrips, exactly one listener after reload, strict hourly thresholds,
+independent daily totals, failed-delivery retry and persisted cooldown, plus
+read-only administrator export and rejection of a read-only user.
+
+This verifies an integration reload and HA service calls, not a cold HA process
+restart, external email delivery, hardware or Recorder migration. The internal
+System Log handler remains a version-sensitive dependency; future supported-Core
+changes must update/qualify the matrix, not silently skip an incompatible case.
+
 2026-12-08 governance: coordination/release safeguards only, unless a separately noted metadata candidate is present. Existing source fixtures/lifecycle coverage and repository licence/topics/Issues status must be assessed honestly; do not mask new validation failures or invent upstream licences. Current exact validation workflows remain authoritative. Four forks have Issues disabled; use central issue #3 for administration follow-up. Missing live evidence remains explicitly unknown.

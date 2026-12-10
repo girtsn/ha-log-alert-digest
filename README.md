@@ -58,4 +58,13 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 
 Each push to `main` runs automated validation. On success for the current commit, the release workflow publishes a **GitHub Release tagged `vX.Y.Z`**, matching the version in `custom_components/log_error_digest/manifest.json` and `RELEASE_NOTES_X.Y.Z.md`. HACS displays this published version, not a commit ID.
 
-For future updates, always increment the version and publish a matching GitHub Release after validation.
+Runtime/distribution changes require a new version and matching validated release.
+Documentation/test-only changes with identical installable files and HACS metadata
+do not require an artificial integration upgrade; see [development guidance](docs/development.md).
+
+The existing validation workflow also runs nine actual Home Assistant lifecycle
+cases on the declared minimum (2025.11.3), recent Core 2026.11.0 and current Core
+2026.12.1. It checks native System Log events, unload/reload cleanup, private
+on-disk persistence, timer-driven notifications, retry/cooldown and websocket
+permissions. The synthetic notifier confirms HA service acceptance, not email
+receipt. Tests do not contact household devices or use a household configuration.

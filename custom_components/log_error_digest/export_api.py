@@ -15,6 +15,13 @@ VERSION = json.loads((Path(__file__).parent / "manifest.json").read_text())["ver
 ASSET = f"/{DOMAIN}/assets/{VERSION}/analysis-panel.js"
 
 
+def _panel_exists(hass):
+    """Use the current API while retaining the declared older Core minimum."""
+    if exists := getattr(frontend, "async_panel_exists", None):
+        return exists(hass, PANEL)
+    return PANEL in hass.data.get(frontend.DATA_PANELS, {})
+
+
 async def async_setup_export(hass):
     await hass.http.async_register_static_paths([
         StaticPathConfig(ASSET, str(Path(__file__).parent / "www" / "analysis-panel.js"), cache_headers=False)
@@ -23,7 +30,7 @@ async def async_setup_export(hass):
 
 
 async def async_register_export_panel(hass):
-    if not frontend.async_panel_exists(hass, PANEL):
+    if not _panel_exists(hass):
         await panel_custom.async_register_panel(
             hass, frontend_url_path=PANEL, webcomponent_name="log-alert-digest-v" + VERSION.replace(".", "-"),
             sidebar_title="Log Alert Digest", sidebar_icon="mdi:text-box-alert-outline",
@@ -32,7 +39,7 @@ async def async_register_export_panel(hass):
 
 
 def async_remove_export_panel(hass):
-    if frontend.async_panel_exists(hass, PANEL):
+    if _panel_exists(hass):
         frontend.async_remove_panel(hass, PANEL)
 
 
