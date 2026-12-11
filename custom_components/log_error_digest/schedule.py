@@ -2,7 +2,8 @@
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from .model import ErrorDigestState, IGNORED_CATEGORIES, parse
+from .daily import daily_rows, filtered_line, quantity
+from .model import ErrorDigestState, parse
 from .export_history import safe_bucket, trim_archive
 
 GRACE = timedelta(seconds=30)  # allow the existing Fujitsu correlation window
@@ -201,31 +202,32 @@ def format_groups(groups):
     return lines
 
 
-def format_ignored(ignored):
-    return [f"{count}× [{IGNORED_CATEGORIES[key][0]}] {IGNORED_CATEGORIES[key][1]}"
-            for key, count in sorted(ignored.items(), key=lambda item: (-item[1], item[0]))
-            if key in IGNORED_CATEGORIES and count]
-
-
 def daily_message(buckets, zone, include_filtered):
     lines = []
     for bucket in buckets:
         groups, ignored, legacy = bucket["groups"], bucket["ignored"], bucket["legacy"]
         if not (groups or legacy.get("groups") or (include_filtered and (ignored or legacy.get("ignored")))):
             continue
-        lines += [format_period(bucket, zone), "", f"Actionable: {len(groups)} groups, {sum(g['count'] for g in groups.values())} occurrences."]
-        lines += format_groups(groups) or ["No actionable messages."]
-        if include_filtered:
-            lines += ["", f"Filtered: {sum(ignored.values())} occurrences."] + (format_ignored(ignored) or ["None."])
+        lines += [format_period(bucket, zone), ""]
+        if groups:
+            total = sum(g["count"] for g in groups.values())
+            errors = sum(g["count"] for g in groups.values() if g["level"] == "ERROR")
+            lines += [" · ".join((quantity(total, "occurrence"), quantity(errors, "error"),
+                                  quantity(total - errors, "warning"))), ""]
+            lines += daily_rows(groups)
+        else:
+            lines.append("No actionable messages.")
+        if include_filtered and ignored:
+            lines += ["", filtered_line(ignored)]
         if legacy.get("groups") or (include_filtered and legacy.get("ignored")):
             lines += ["", "Pending from previous integration version (period unknown; excluded from daily totals):"]
-            lines += format_groups(legacy.get("groups", {}))
-            if include_filtered:
-                lines += format_ignored(legacy.get("ignored", {}))
+            lines += ["", *daily_rows(legacy.get("groups", {}))]
+            if include_filtered and legacy.get("ignored"):
+                lines += ["", filtered_line(legacy["ignored"])]
         lines += [""]
     if not lines:
         return ""
-    return "\n".join(lines + ["Full tracebacks: Settings > System > Logs."])
+    return "\n".join(lines + ["Details in Log Alert Digest and Settings > System > Logs."])
 
 
 def hourly_message(bucket, groups, zone):
