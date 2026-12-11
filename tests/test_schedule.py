@@ -8,6 +8,7 @@ import types
 package = types.ModuleType("_digest_schedule_tests")
 package.__path__ = [str(Path(__file__).resolve().parents[1] / "custom_components" / "log_error_digest")]
 sys.modules[package.__name__] = package
+from _digest_schedule_tests.notification_settings import DEFAULT_HOURLY_THRESHOLD, migrate_settings
 from _digest_schedule_tests.schedule import ScheduledState, daily_message, hourly_message, ErrorDigestState
 
 
@@ -60,22 +61,36 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(len(restored.hourly_eligible(bucket, 10, ts(17, 1), 6)), 2)
         self.assertEqual(sum(g["count"] for b in restored.days.values() for g in b["groups"].values()), 33)
 
-    def test_threshold_10_and_failed_delivery_does_not_start_cooldown(self):
-        for _ in range(10):
+    def test_default_threshold_and_failed_delivery_do_not_start_cooldown(self):
+        self.assertEqual(DEFAULT_HOURLY_THRESHOLD, 20)
+        for _ in range(20):
             self.state.observe(event(), ts(10, 15))
+            self.state.observe(event("other"), ts(10, 15))
         _, bucket = self.state.due("hourly", ts(11, 1))[0]
-        self.assertFalse(self.state.hourly_eligible(bucket, 10, ts(11, 1), 6))
+        self.assertFalse(self.state.hourly_eligible(bucket, DEFAULT_HOURLY_THRESHOLD, ts(11, 1), 6))
         self.state.observe(event(), ts(10, 30))
         self.state.failed("hourly", ts(11, 1))
-        self.assertEqual(len(self.state.hourly_eligible(bucket, 10, ts(11, 6), 6)), 1)
+        eligible = self.state.hourly_eligible(bucket, DEFAULT_HOURLY_THRESHOLD, ts(11, 6), 6)
+        self.assertEqual([g["count"] for g in eligible.values()], [21])
         self.assertFalse(self.state.last_hourly_email)
 
     def test_config_migration(self):
-        from _digest_schedule_tests.notification_settings import migrate_settings
-        self.assertEqual(migrate_settings({"hourly_threshold": 5}, {})[0]["hourly_threshold"], 10)
-        self.assertEqual(migrate_settings({"hourly_threshold": 5}, {"hourly_threshold": 5})[1]["hourly_threshold"], 10)
-        self.assertEqual(migrate_settings({}, {})[0]["hourly_threshold"], 10)
-        self.assertEqual(migrate_settings({"hourly_threshold": 20}, {"hourly_threshold": 15})[1]["hourly_threshold"], 15)
+        for version, old, expected in (
+            (1, 5, 20), (1, 10, 20), (1, 15, 15),
+            (2, 5, 5), (2, 10, 20), (2, 15, 15), (2, 30, 30),
+        ):
+            with self.subTest(version=version, old=old):
+                data = {"hourly_threshold": old, "hourly_enabled": False}
+                options = {"hourly_repeat_hours": 0}
+                self.assertEqual(migrate_settings(data, options, version=version),
+                                 ({**data, "hourly_threshold": expected}, options))
+                # A saved option wins over the original setup value.
+                original = {"hourly_threshold": 15 if old == 10 else 10}
+                override = {**options, "hourly_threshold": old}
+                self.assertEqual(migrate_settings(original, override, version=version),
+                                 (original, {**options, "hourly_threshold": expected}))
+        for version in (1, 2):
+            self.assertEqual(migrate_settings({}, {}, version=version), ({"hourly_threshold": 20}, {}))
 
     def test_filtered_and_restart(self):
         warning = {"level": "WARNING", "name": "homeassistant.loader", "source": "loader.py",

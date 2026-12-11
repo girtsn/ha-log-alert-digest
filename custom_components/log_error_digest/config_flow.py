@@ -73,6 +73,7 @@ class LogErrorDigestConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Allow a single instance, with detected email notification defaults."""
 
     VERSION = 2
+    MINOR_VERSION = 2
 
     async def async_step_user(self, user_input: dict | None = None):
         if self._async_current_entries():
