@@ -57,9 +57,11 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Upgrade the previous default once, preserving other chosen settings."""
     if entry.version > 2:
         return False
-    if entry.version == 1:
-        data, options = migrate_settings(entry.data, entry.options)
-        hass.config_entries.async_update_entry(entry, data=data, options=options, version=2)
+    if (entry.version, entry.minor_version) < (2, 2):
+        data, options = migrate_settings(entry.data, entry.options, version=entry.version)
+        hass.config_entries.async_update_entry(
+            entry, data=data, options=options, version=2, minor_version=2
+        )
     return True
 
 

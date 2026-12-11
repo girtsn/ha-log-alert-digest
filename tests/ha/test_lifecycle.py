@@ -33,7 +33,7 @@ async def setup_monitor(hass, *, fire_event=False, **options):
     await hass.config.async_set_time_zone("UTC")
     assert await async_setup_component(hass, "system_log", {"system_log": {"fire_event": fire_event}})
     entry = common.MockConfigEntry(
-        domain=DOMAIN, version=2, title="Synthetic log monitor",
+        domain=DOMAIN, version=2, minor_version=2, title="Synthetic log monitor",
         data={**DEFAULTS, "notify_entity": "notify.synthetic_email", **options},
     )
     entry.add_to_hass(hass)
@@ -102,7 +102,31 @@ async def test_native_events_unload_reload_restore_setting_and_private_store(has
     assert count_in(reloaded.state.hours) == 4, "Reload must attach exactly one event listener"
 
 
-@pytest.mark.parametrize("occurrences,expected_emails", [(10, 0), (11, 1)])
+@pytest.mark.parametrize("version,threshold,expected", [(1, 5, 20), (2, 10, 20), (2, 5, 5)])
+async def test_upgrade_preserves_options_and_later_threshold_edits(hass, version, threshold, expected):
+    from custom_components.log_error_digest.config_flow import DEFAULTS
+
+    assert await async_setup_component(hass, "system_log", {})
+    entry = common.MockConfigEntry(
+        domain=DOMAIN, version=version, minor_version=1,
+        data={**DEFAULTS, "notify_entity": "notify.synthetic_email", "hourly_threshold": 15},
+        options={"hourly_threshold": threshold, "hourly_repeat_hours": 2},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert (entry.version, entry.minor_version) == (2, 2)
+    assert entry.data["hourly_threshold"] == 15
+    assert entry.options == {"hourly_threshold": expected, "hourly_repeat_hours": 2}
+    assert hass.data[DOMAIN][entry.entry_id].hourly_threshold == expected
+
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "hourly_threshold": 10})
+    await hass.async_block_till_done()
+    assert hass.data[DOMAIN][entry.entry_id].hourly_threshold == 10
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize("occurrences,expected_emails", [(20, 0), (21, 1)])
 async def test_real_timer_applies_strict_hourly_threshold_without_resetting_daily(hass, freezer, occurrences, expected_emails):
     freezer.move_to("2026-12-10T10:15:00+00:00")
     emails = common.async_mock_service(hass, "notify", "send_message")
@@ -129,28 +153,28 @@ async def test_daily_notification_and_hourly_cooldown_survive_real_store_reload(
     emails = common.async_mock_service(hass, "notify", "send_message")
     entry, monitor = await setup_monitor(hass)
     await hass.async_start()
-    await write_errors(hass, 11)
+    await write_errors(hass, 21)
     await advance(hass, freezer, "2026-12-10T04:00:31+00:00")
     notifications = common.async_get_persistent_notifications(hass)
     assert "log_error_digest_summary" in notifications
     assert MESSAGE in notifications["log_error_digest_summary"]["message"]
     assert len(emails) == 1
     assert monitor.state.last_hourly_email
-    assert count_in(monitor.state.completed_days) == 11
+    assert count_in(monitor.state.completed_days) == 21
 
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     reloaded = hass.data[DOMAIN][entry.entry_id]
     assert reloaded is not monitor
     assert reloaded.state.last_hourly_email == monitor.state.last_hourly_email
-    assert count_in(reloaded.state.completed_days) == 11
+    assert count_in(reloaded.state.completed_days) == 21
     await advance(hass, freezer, "2026-12-10T04:15:00+00:00")
-    await write_errors(hass, 11)
+    await write_errors(hass, 21)
     await advance(hass, freezer, "2026-12-10T05:00:31+00:00")
     assert len(emails) == 1, "A restart must not restart hourly emails during the saved cooldown"
-    assert count_in(reloaded.state.days) == 11
+    assert count_in(reloaded.state.days) == 21
     await advance(hass, freezer, "2026-12-10T05:15:00+00:00")
-    await write_errors(hass, 11, "Synthetic distinct lifecycle fault")
+    await write_errors(hass, 21, "Synthetic distinct lifecycle fault")
     await advance(hass, freezer, "2026-12-10T06:00:31+00:00")
     assert len(emails) == 2, "A different qualifying signature remains independently deliverable"
 
@@ -166,12 +190,12 @@ async def test_failed_email_retries_after_reload_without_starting_cooldown(hass,
     hass.services.async_register("notify", "send_message", delivery)
     entry, monitor = await setup_monitor(hass)
     await hass.async_start()
-    await write_errors(hass, 11)
+    await write_errors(hass, 21)
     await advance(hass, freezer, "2026-12-10T11:00:31+00:00")
     assert len(attempts) == 1
     assert not monitor.state.last_hourly_email
     assert "hourly" in monitor.state.retries
-    assert count_in(monitor.state.hours) == 11
+    assert count_in(monitor.state.hours) == 21
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     reloaded = hass.data[DOMAIN][entry.entry_id]
@@ -184,7 +208,7 @@ async def test_failed_email_retries_after_reload_without_starting_cooldown(hass,
     assert reloaded.state.last_hourly_email
     assert "hourly" not in reloaded.state.retries
     assert count_in(reloaded.state.hours) == 0
-    assert count_in(reloaded.state.days) == 11
+    assert count_in(reloaded.state.days) == 21
 
 
 async def test_options_update_reloads_once_and_preserves_pending_counts(hass, freezer):
