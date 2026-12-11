@@ -97,7 +97,7 @@ class FujitsuDnsTimeoutTests(unittest.TestCase):
             "level": "ERROR",
             "name": "homeassistant.helpers.entity",
             "source": "helpers/entity.py:1035",
-            "message": ["Update for climate.fjac_2fl_bedroom fails"],
+            "message": ["Update for climate.fjac_sample_studio fails"],
             "exception": (
                 "pyfujitsugeneral.exceptions.FGLairGeneralException: "
                 "FGLairBaseException has been raised"

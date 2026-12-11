@@ -441,7 +441,7 @@ class DigestTests(unittest.TestCase):
 
     def test_known_fujitsu_slow_entity_updates_are_aggregated(self):
         state = ErrorDigestState()
-        for entity in ("climate.fjac_1fl_yard_bedr", "climate.fjac_0fl_living_room"):
+        for entity in ("climate.fjac_sample_east", "climate.fjac_sample_west"):
             for _ in range(3):
                 self.assertFalse(state.observe({
                     "level": "WARNING",
@@ -455,7 +455,7 @@ class DigestTests(unittest.TestCase):
         title, message = summarize([], state.pending_ignored())
         self.assertIn("6 ignored WARNING", title)
         self.assertIn("Fujitsu climate updates taking over 10 seconds: 6 WARNING", message)
-        self.assertNotIn("fjac_1fl_yard_bedr", message)
+        self.assertNotIn("fjac_sample_east", message)
         restored = ErrorDigestState(state.snapshot())
         self.assertEqual(restored.ignored["fujitsu_slow_climate_update"]["pending"], 6)
 
@@ -465,13 +465,13 @@ class DigestTests(unittest.TestCase):
             ("WARNING", "homeassistant.helpers.entity", "helpers/entity.py:1390",
              "Update of climate.other_room is taking over 10 seconds"),
             ("WARNING", "homeassistant.helpers.entity", "helpers/entity.py:1390",
-             "Update of climate.fjac_1fl_yard_bedr is taking over 30 seconds"),
+             "Update of climate.fjac_sample_east is taking over 30 seconds"),
             ("WARNING", "homeassistant.helpers.entity", "helpers/entity.py:1390",
-             "Update of climate.fjac_1fl_yard_bedr failed"),
+             "Update of climate.fjac_sample_east failed"),
             ("ERROR", "homeassistant.helpers.entity", "helpers/entity.py:1390",
-             "Update of climate.fjac_1fl_yard_bedr is taking over 10 seconds"),
+             "Update of climate.fjac_sample_east is taking over 10 seconds"),
             ("WARNING", "custom_components.other", "helpers/entity.py:1390",
-             "Update of climate.fjac_1fl_yard_bedr is taking over 10 seconds"),
+             "Update of climate.fjac_sample_east is taking over 10 seconds"),
         ):
             self.assertTrue(state.observe({
                 "level": level, "name": logger, "source": source,
@@ -488,7 +488,7 @@ class DigestTests(unittest.TestCase):
                     "level": "WARNING",
                     "logger": "homeassistant.helpers.entity",
                     "source": "helpers/entity.py:1390",
-                    "message": "Update of climate.fjac_0fl_living_room is taking over 10 seconds",
+                    "message": "Update of climate.fjac_sample_west is taking over 10 seconds",
                     "exception": "",
                     "last": T0.isoformat(),
                     "unreported": 4,
