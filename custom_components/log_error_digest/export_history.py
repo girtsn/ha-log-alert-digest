@@ -11,7 +11,7 @@ ARCHIVE_RETENTION = timedelta(days=30)
 def safe_text(value):
     """Best-effort removal of common secret/address patterns, not a guarantee."""
     text = str(value or "")
-    text = re.sub(r"https?://[^\s<>\"']+", "[redacted URL]", text, flags=re.I)
+    text = re.sub(r"(?:https?|wss?)://[^\s<>\"']+", "[redacted URL]", text, flags=re.I)
     text = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "[redacted IP]", text)
     text = re.sub(r"\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b", "[redacted MAC]", text, flags=re.I)
     text = re.sub(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", "[redacted email]", text, flags=re.I)
