@@ -25,7 +25,7 @@ def fujitsu_error(message):
     }
 
 
-def entity_failure(entity="climate.fjac_2fl_bedroom", exception=ENTITY_EXCEPTION):
+def entity_failure(entity="climate.fjac_sample_studio", exception=ENTITY_EXCEPTION):
     return {
         "level": "ERROR", "name": "homeassistant.helpers.entity",
         "source": "helpers/entity.py:1035",
@@ -64,7 +64,7 @@ class FujitsuCloudVariantsTests(unittest.TestCase):
         self.assertFalse(state.groups)
         _, message = summarize([], state.pending_ignored())
         self.assertIn("Fujitsu climate update failures following Ayla errors: 1 ERROR", message)
-        self.assertNotIn("fjac_2fl_bedroom", message)
+        self.assertNotIn("fjac_sample_studio", message)
 
     def test_entity_failure_without_recent_cloud_cause_is_actionable(self):
         state = ErrorDigestState()
@@ -84,7 +84,7 @@ class FujitsuCloudVariantsTests(unittest.TestCase):
             {"name": "custom_components.some_other_integration"},
             {"level": "WARNING"},
             {"source": "components/another/entity.py:1035"},
-            {"message": ["Update for climate.fjac_2fl_bedroom fails unexpectedly"]},
+            {"message": ["Update for climate.fjac_sample_studio fails unexpectedly"]},
         ):
             event = {**entity_failure(), **changed}
             with self.subTest(changed=changed):
